@@ -123,6 +123,14 @@ func NewConfig(d *schema.ResourceData) *Config {
 	if config.cloud == "" && os.Getenv("ZSCALER_CLOUD") != "" {
 		config.cloud = os.Getenv("ZSCALER_CLOUD")
 	}
+	// Normalize common cloud names so "zscalerbeta" -> "beta", "zscalerone" -> "one", etc.
+	cloudLower := strings.ToLower(config.cloud)
+	if strings.HasPrefix(cloudLower, "zscaler") && len(cloudLower) > len("zscaler") {
+		suffix := strings.TrimPrefix(cloudLower, "zscaler")
+		if suffix == "beta" || suffix == "one" || suffix == "two" || suffix == "three" {
+			config.cloud = suffix
+		}
+	}
 
 	if val, ok := d.GetOk("username"); ok {
 		config.Username = val.(string)
