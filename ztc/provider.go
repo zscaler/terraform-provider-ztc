@@ -132,6 +132,7 @@ func ZTCProvider() *schema.Provider {
 			"ztc_account_groups":              resourceAccountGroup(),
 			"ztc_public_cloud_info":           resourcePublicCloudInfo(),
 			"ztc_dns_gateway":                 resourceDNSGateway(),
+			"ztc_zero_trust_gateway":          resourceZeroTrustGateway(),
 		},
 
 		DataSourcesMap: map[string]*schema.Resource{
@@ -155,6 +156,7 @@ func ZTCProvider() *schema.Provider {
 			"ztc_supported_regions":           dataSourceSupportedRegions(),
 			"ztc_workload_groups":             dataSourceWorkloadGroup(),
 			"ztc_dns_gateway":                 dataSourceDNSGateway(),
+			"ztc_zero_trust_gateway":          dataSourceZeroTrustGateway(),
 		},
 	}
 
