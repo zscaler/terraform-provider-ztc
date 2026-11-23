@@ -156,7 +156,7 @@ func resourceZeroTrustGatewayCreate(ctx context.Context, d *schema.ResourceData,
 
 	locationName := d.Get("location_name").(string)
 	if locationName == "" {
-		locationName = fmt.Sprintf("Unified-%s-%s", platform, region)
+		locationName = fmt.Sprintf("Unified-%s", name)
 	}
 
 	rawAZs := d.Get("availability_zone_ids").([]interface{})
