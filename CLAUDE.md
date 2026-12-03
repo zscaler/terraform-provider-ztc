@@ -90,6 +90,18 @@ examples/<resource>/          # Referenced snippets
 - **Do not** add per-resource “activate after Create/Update/Delete” hooks in ordinary resources. Policy and routing changes typically require an explicit activation step separately from this provider’s resource CRUD.
 - The **`ztc_activation_status`** resource calls `activation.UpdateActivationStatus` via the SDK. **Delete is a no-op** (`resourceFuncNoOp`); design matches “fire activation” rather than owning long-lived config objects.
 
+### Exception: `ztc_zero_trust_gateway` activates before every write
+
+- The ZT Gateway API rejects POST, PUT and DELETE on `/ztGateway` while the tenant has pending changes (`orgEditStatus` `EDITS_PRESENT`, or an admin `ADM_EDITING` / `ADM_ACTV_QUEUED` / `ADM_ACTIVATING`). So `ztc/resource_ztc_zero_trust_gateway.go` wraps every write in **`withZtGatewayWriteLock`**:
+  1. Take **`zeroTrustGatewayLock`** (a per-resource-type mutex, allowed by the concurrency rule above — never make it global).
+  2. `activation.GetActivationStatus`; if nothing is pending, skip to step 5.
+  3. `activation.ForceActivationStatus` **once** (empty body). Stop on error or `ADM_ACTV_FAIL`.
+  4. Poll the status every `ztGatewayActivationPollInterval` (5s) until clear, up to `ztGatewayActivationTimeout` (5m); honour `ctx` cancellation.
+  5. Send the write, still holding the lock, so no other gateway write can land between activation and write.
+- Any failure in steps 2–4 returns an error **without** sending the write. Logs summarize admin states by count only — never log `adminStatusMap` keys (they are admin emails).
+- This is **pre-write only**; nothing activates after the write. Do not add post-write activation, and do not copy this pattern into other resources unless their API blocks writes on pending changes in the same way. Keep the user-facing note in `docs/resources/ztc_zero_trust_gateway.md` in sync.
+- Unit tests: `ztc/resource_ztc_zero_trust_gateway_activation_test.go` (`TestZtGatewayActivation*`, part of `make test-unit`) use fakes for the two activation calls via `ztGatewayActivationClient`; extend them when changing this flow.
+
 ### Out-of-band: `ztcActivator` CLI
 
 - Built with **`make ztcActivator`** (see `GNUmakefile`). Same credential story as the provider: OneAPI env vars (with **`ZSCALER_CLOUD` optional**, matching `cli/ziaActivator.go` / `ztc/config.go`) or legacy ZTW env vars when `ZSCALER_USE_LEGACY_CLIENT=true`.
@@ -224,7 +236,7 @@ Every release **must** update:
 
 ## Critical rules (ZTC-specific)
 
-1. **No inline activation** in ordinary resource CRUD—use **`ztc_activation_status`** and/or **`ztcActivator`**; keep that separation when adding resources.
+1. **No inline activation** in ordinary resource CRUD—use **`ztc_activation_status`** and/or **`ztcActivator`**; keep that separation when adding resources. The one exception is **`ztc_zero_trust_gateway`**, which activates pending changes *before* each write (see "Exception: `ztc_zero_trust_gateway`" under Activation Model).
 2. **Never** ship a new deletable resource without **acceptance tests**, **docs**, **`examples/`**, and normally a **sweeper**.
 3. **Register** everything in **`provider.go`** and test type constants in **`resourcetype/resource_type.go`** when tests/sweepers need it.
 4. **Import** by **ID** and **name** where the SDK supports both.
