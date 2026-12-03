@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -166,6 +167,53 @@ func resourceZeroTrustGatewayCreate(ctx context.Context, d *schema.ResourceData,
 	log.Printf("[INFO] Created ztc zero trust gateway request. ID: %v\n", resp)
 	d.SetId(strconv.Itoa(resp.ID))
 	_ = d.Set("gateway_id", resp.ID)
+
+	// Poll until ZTGW is HEALTHY and cloud connection handles are populated
+	log.Printf("[INFO] Waiting for ZTGW %d to become HEALTHY and populate connection handles...", resp.ID)
+	pollTimeout := 10 * time.Minute
+	deadline := time.Now().Add(pollTimeout)
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+
+pollLoop:
+	for {
+		select {
+		case <-ctx.Done():
+			return diag.FromErr(ctx.Err())
+		case <-ticker.C:
+			if time.Now().After(deadline) {
+				return diag.Errorf("timeout waiting for ZTGW %d to become HEALTHY after %v", resp.ID, pollTimeout)
+			}
+
+			gw, getErr := ztgateway.Get(ctx, service, resp.ID)
+			if getErr != nil {
+				log.Printf("[WARN] Error checking health for ZTGW %d: %v", resp.ID, getErr)
+				continue
+			}
+
+			health := strings.ToUpper(gw.HealthStatus)
+			log.Printf("[INFO] ZTGW %d current health: %s (endpointServiceName: %s, interceptDeploymentGroup: %s)",
+				resp.ID, health, gw.EndpointServiceName, gw.InterceptDeploymentGroup)
+
+			if health == "HEALTHY" {
+				platform := strings.ToUpper(d.Get("platform").(string))
+				if platform == "AWS" && gw.EndpointServiceName == "" {
+					log.Printf("[INFO] ZTGW %d is HEALTHY, waiting for AWS endpointServiceName to populate...", resp.ID)
+					continue
+				}
+				if platform == "GCP" && gw.InterceptDeploymentGroup == "" {
+					log.Printf("[INFO] ZTGW %d is HEALTHY, waiting for GCP interceptDeploymentGroup to populate...", resp.ID)
+					continue
+				}
+				log.Printf("[INFO] ZTGW %d is HEALTHY and ready!", resp.ID)
+				break pollLoop
+			}
+
+			if health == "FAILED" || health == "ERROR" {
+				return diag.Errorf("ZTGW %d provisioning entered terminal failure status: %s", resp.ID, health)
+			}
+		}
+	}
 
 	return resourceZeroTrustGatewayRead(ctx, d, meta)
 }
