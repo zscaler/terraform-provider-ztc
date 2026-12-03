@@ -17,6 +17,8 @@ The **ztc_zero_trust_gateway** resource allows you to create and manage Zero Tru
 
 ~> **NOTE:** Zero Trust Gateways can't be created, updated or deleted while the tenant has pending configuration changes. Before each create, update or delete, this resource checks for pending changes. If it finds any, it force-activates them and waits up to 5 minutes for the activation to complete before it continues. This includes changes made by other administrators, such as edits in progress in the Admin Portal, so plan these runs accordingly. If the pending changes can't be activated, the operation stops with an error and the gateway isn't changed. Unlike other resources in this provider, you don't need `ztc_activation_status` to clear pending changes before managing a Zero Trust Gateway.
 
+~> **NOTE:** After creating a Zero Trust Gateway, this resource waits until the gateway is provisioned: its health status is `HEALTHY` and its connection details are assigned (`endpoint_service_name` on AWS, `intercept_deployment_group` on GCP). Resources that use these attributes therefore get a usable value. Provisioning can take several minutes. If the gateway isn't ready within the create timeout (30 minutes by default, see [Timeouts](#timeouts)), the apply fails and the gateway is marked as tainted, so the next apply replaces it.
+
 ## Example Usage - Basic
 
 ```hcl
@@ -146,6 +148,23 @@ In addition to all arguments above, the following attributes are exported:
 - `gateway_id` - (Number) The numeric identifier assigned by the API.
 - `endpoint_service_name` - (String) The name of the endpoint service exposed by the Zero Trust Gateway (AWS only). Use it to create the endpoints that send traffic to the gateway. It reads `NOT_AVAILABLE` until the gateway finishes provisioning.
 - `intercept_deployment_group` - (String) The intercept deployment group of the Zero Trust Gateway (GCP only).
+- `health_status` - (String) The health status of the Zero Trust Gateway (for example, `HEALTHY`).
+
+## Timeouts
+
+The `timeouts` block lets you set how long to wait for the following operation:
+
+- `create` - (Default `30m`) How long to wait for the gateway to be created and become ready. This includes activating any pending changes before the gateway is created.
+
+```hcl
+resource "ztc_zero_trust_gateway" "example" {
+  # ... other arguments
+
+  timeouts {
+    create = "45m"
+  }
+}
+```
 
 ## Import
 

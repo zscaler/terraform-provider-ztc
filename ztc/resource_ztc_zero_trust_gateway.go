@@ -2,9 +2,11 @@ package ztc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +32,10 @@ var (
 	// ztGatewayActivationPollInterval is how often the activation status is re-read while
 	// waiting for pending changes to clear.
 	ztGatewayActivationPollInterval = 5 * time.Second
+
+	// ztGatewayReadyPollInterval is how often a new gateway is re-read while waiting for it
+	// to become ready after create.
+	ztGatewayReadyPollInterval = 15 * time.Second
 )
 
 func resourceZeroTrustGateway() *schema.Resource {
@@ -38,6 +44,11 @@ func resourceZeroTrustGateway() *schema.Resource {
 		ReadContext:   resourceZeroTrustGatewayRead,
 		UpdateContext: resourceZeroTrustGatewayUpdate,
 		DeleteContext: resourceZeroTrustGatewayDelete,
+		Timeouts: &schema.ResourceTimeout{
+			// Covers the pre-write activation, the POST, and the wait for the new gateway to
+			// become ready.
+			Create: schema.DefaultTimeout(30 * time.Minute),
+		},
 		Importer: &schema.ResourceImporter{
 			StateContext: func(ctx context.Context, d *schema.ResourceData, meta interface{}) ([]*schema.ResourceData, error) {
 				zClient := meta.(*Client)
@@ -103,6 +114,11 @@ func resourceZeroTrustGateway() *schema.Resource {
 				Computed:    true,
 				Description: "The namespace associated with the endpoint",
 			},
+			"health_status": {
+				Type:        schema.TypeString,
+				Computed:    true,
+				Description: "The health status of the Zero Trust Gateway",
+			},
 			"prov_data": {
 				Type:        schema.TypeList,
 				Optional:    true,
@@ -167,6 +183,19 @@ func resourceZeroTrustGatewayCreate(ctx context.Context, d *schema.ResourceData,
 	d.SetId(strconv.Itoa(resp.ID))
 	_ = d.Set("gateway_id", resp.ID)
 
+	// The API provisions the gateway after the POST returns. Wait until it reports the
+	// gateway healthy with its connection details, so resources that use
+	// endpoint_service_name or intercept_deployment_group get a usable value. This runs
+	// outside zeroTrustGatewayLock so a slow provisioning doesn't block other gateway writes.
+	// The ID is already set, so if the wait fails Terraform keeps the gateway in state
+	// (marked tainted) instead of losing track of it.
+	getGateway := func(ctx context.Context, gatewayID int) (*ztgateway.ZtGateway, error) {
+		return ztgateway.Get(ctx, service, gatewayID)
+	}
+	if err := waitForZtGatewayReady(ctx, getGateway, resp.ID); err != nil {
+		return diag.FromErr(err)
+	}
+
 	return resourceZeroTrustGatewayRead(ctx, d, meta)
 }
 
@@ -197,6 +226,7 @@ func resourceZeroTrustGatewayRead(ctx context.Context, d *schema.ResourceData, m
 	_ = d.Set("region", resp.Region)
 	_ = d.Set("intercept_deployment_group", resp.InterceptDeploymentGroup)
 	_ = d.Set("endpoint_service_name", resp.EndpointServiceName)
+	_ = d.Set("health_status", resp.HealthStatus)
 
 	if err := d.Set("availability_zone_ids", resp.AvailabilityZoneIds); err != nil {
 		return diag.FromErr(err)
@@ -531,4 +561,71 @@ func describeZtGatewayActivationStatus(status *activation.ECAdminActivation) str
 		adminStatuses[fmt.Sprintf("%v", v)]++
 	}
 	return fmt.Sprintf("orgEditStatus=%s, orgLastActivateStatus=%s, adminStatuses=%v", status.OrgEditStatus, status.OrgLastActivateStatus, adminStatuses)
+}
+
+// ztGatewayGetter reads one gateway. Create passes ztgateway.Get; tests pass a fake.
+type ztGatewayGetter func(ctx context.Context, gatewayID int) (*ztgateway.ZtGateway, error)
+
+// waitForZtGatewayReady polls a new gateway until it is ready (see ztGatewayIsReady). It
+// stops when ctx ends, which for Create is the resource's create timeout. Any read error
+// stops the wait; the SDK already retries rate-limited and server errors.
+func waitForZtGatewayReady(ctx context.Context, get ztGatewayGetter, gatewayID int) error {
+	var last *ztgateway.ZtGateway
+	for {
+		gw, err := get(ctx, gatewayID)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ztGatewayReadyWaitEnded(ctx, gatewayID, last)
+			}
+			return fmt.Errorf("checking whether zero trust gateway %d is ready: %w", gatewayID, err)
+		}
+		last = gw
+		if ztGatewayIsReady(gw) {
+			log.Printf("[INFO] Zero trust gateway %d is ready (%s)", gatewayID, describeZtGatewayHealth(gw))
+			return nil
+		}
+
+		log.Printf("[DEBUG] Waiting for zero trust gateway %d to become ready (%s)", gatewayID, describeZtGatewayHealth(gw))
+		select {
+		case <-ctx.Done():
+			return ztGatewayReadyWaitEnded(ctx, gatewayID, last)
+		case <-time.After(ztGatewayReadyPollInterval):
+		}
+	}
+}
+
+func ztGatewayReadyWaitEnded(ctx context.Context, gatewayID int, last *ztgateway.ZtGateway) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("zero trust gateway %d was created but wasn't ready before the create timeout ran out (%s). Increase timeouts.create if it needs more time to provision", gatewayID, describeZtGatewayHealth(last))
+	}
+	return fmt.Errorf("waiting for zero trust gateway %d to become ready: %w", gatewayID, ctx.Err())
+}
+
+// ztGatewayIsReady reports whether a gateway is healthy and has the connection details for
+// its platform: endpointServiceName on AWS, interceptDeploymentGroup on GCP. Until the
+// gateway is provisioned the API returns these as NOT_AVAILABLE.
+func ztGatewayIsReady(gw *ztgateway.ZtGateway) bool {
+	if gw == nil || !strings.EqualFold(gw.HealthStatus, "HEALTHY") {
+		return false
+	}
+	switch strings.ToUpper(gw.Platform) {
+	case "AWS":
+		return ztGatewayValueAssigned(gw.EndpointServiceName)
+	case "GCP":
+		return ztGatewayValueAssigned(gw.InterceptDeploymentGroup)
+	default:
+		return ztGatewayValueAssigned(gw.EndpointServiceName) || ztGatewayValueAssigned(gw.InterceptDeploymentGroup)
+	}
+}
+
+func ztGatewayValueAssigned(v string) bool {
+	return v != "" && !strings.EqualFold(v, "NOT_AVAILABLE")
+}
+
+// describeZtGatewayHealth summarizes the fields the ready check looks at, for logs and errors.
+func describeZtGatewayHealth(gw *ztgateway.ZtGateway) string {
+	if gw == nil {
+		return "no status returned"
+	}
+	return fmt.Sprintf("healthStatus=%s, platform=%s, endpointServiceName=%s, interceptDeploymentGroup=%s", gw.HealthStatus, gw.Platform, gw.EndpointServiceName, gw.InterceptDeploymentGroup)
 }
