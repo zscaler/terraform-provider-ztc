@@ -13,4 +13,5 @@ const (
 	LocationTemplate      = "ztc_location_template"
 	ProvisioningURL       = "ztc_provisioning_url"
 	DNSGateway            = "ztc_dns_gateway"
+	ZeroTrustGateway      = "ztc_zero_trust_gateway"
 )

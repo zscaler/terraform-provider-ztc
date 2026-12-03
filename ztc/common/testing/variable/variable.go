@@ -58,3 +58,13 @@ const (
 	DNSGatewayECOptionsSecondary = "LAN_SEC_DNS_AS_SEC"
 	DNSGatewayFailureBehavior    = "FAIL_RET_ERR"
 )
+
+const (
+	ZeroTrustGatewayPlatform = "AWS"
+	ZeroTrustGatewayRegion   = "us-east-1"
+	ZeroTrustGatewayAZ1      = "use1-az1"
+	ZeroTrustGatewayAZ2      = "use1-az2"
+	// ZeroTrustGatewayLocationTemplateID is the ID of an existing location template in the
+	// test tenant. Change it when running the acceptance tests against a different tenant.
+	ZeroTrustGatewayLocationTemplateID = 5230668
+)

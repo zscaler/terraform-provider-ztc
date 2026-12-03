@@ -57,6 +57,7 @@ func TestMain(m *testing.M) {
 		setupSweeper(resourcetype.ZTCForwardingGateway, sweepTestZIAForwardingGateway)
 		setupSweeper(resourcetype.DNSForwardingGateway, sweepTestDNSForwardingGateway)
 		setupSweeper(resourcetype.DNSGateway, sweepTestDNSGateway)
+		setupSweeper(resourcetype.ZeroTrustGateway, sweepTestZeroTrustGateway)
 
 	}
 	resource.TestMain(m)

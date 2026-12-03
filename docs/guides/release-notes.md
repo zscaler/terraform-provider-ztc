@@ -12,9 +12,21 @@ description: |-
 Track all ZTC Terraform provider's releases. New resources, features, and bug fixes will be tracked here.
 
 ---
-``Last updated: v0.2.1``
+``Last updated: v0.3.0``
 
 ---
+
+## 0.3.0 (December 3, 2026)
+
+### Notes
+
+- Release date: **(December 3, 2026)**
+- Supported Terraform version: **v1.x**
+
+### Features
+
+- [PR #60](https://github.com/zscaler/terraform-provider-ztc/pull/60) - Added the resource and data source `ztc_zero_trust_gateway` for managing Zero Trust Gateways on AWS and GCP. The resource sets the gateway's name, platform, region and availability zones, and its provisioning details: the location template, account groups, allowed accounts and additional AWS accounts. It exports `endpoint_service_name` (AWS) and `intercept_deployment_group` (GCP). Gateways can be imported by ID or name.
+- [PR #60](https://github.com/zscaler/terraform-provider-ztc/pull/60) - The API rejects changes to Zero Trust Gateways while the tenant has pending configuration changes. Before each create, update or delete, `ztc_zero_trust_gateway` activates any pending changes, including changes made by other administrators, and waits up to 5 minutes for the activation to finish. If the changes can't be activated, the operation stops with an error and the gateway isn't changed.
 
 ## 0.2.1 (November 20, 2026)
 

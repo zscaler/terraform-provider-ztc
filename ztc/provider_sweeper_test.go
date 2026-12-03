@@ -20,6 +20,7 @@ import (
 	"github.com/zscaler/zscaler-sdk-go/v3/zscaler/ztw/services/policyresources/networkservicegroups"
 	"github.com/zscaler/zscaler-sdk-go/v3/zscaler/ztw/services/policyresources/networkservices"
 	"github.com/zscaler/zscaler-sdk-go/v3/zscaler/ztw/services/provisioning/provisioning_url"
+	ztgateway "github.com/zscaler/zscaler-sdk-go/v3/zscaler/ztw/services/zt_gateway"
 
 	"github.com/zscaler/zscaler-sdk-go/v3/zscaler"
 )
@@ -89,6 +90,7 @@ func TestRunForcedSweeper(t *testing.T) {
 	sweepTestZIAForwardingGateway(testClient)
 	sweepTestDNSForwardingGateway(testClient)
 	sweepTestDNSGateway(testClient)
+	sweepTestZeroTrustGateway(testClient)
 	sweepTestLocationTemplate(testClient)
 	sweepTestProvisioningURL(testClient)
 }
@@ -386,6 +388,35 @@ func sweepTestDNSGateway(client *testClient) error {
 				continue
 			}
 			logSweptResource(resourcetype.DNSGateway, fmt.Sprintf("%d", b.ID), b.Name)
+		}
+	}
+	if len(errorList) > 0 {
+		for _, err := range errorList {
+			sweeperLogger.Error(err.Error())
+		}
+	}
+	return condenseError(errorList)
+}
+
+func sweepTestZeroTrustGateway(client *testClient) error {
+	var errorList []error
+
+	service := &zscaler.Service{
+		Client: client.sdkV3Client,
+	}
+
+	gateways, err := ztgateway.GetAll(context.Background(), service)
+	if err != nil {
+		return err
+	}
+	sweeperLogger.Warn(fmt.Sprintf("Found %d resources to sweep", len(gateways)))
+	for _, b := range gateways {
+		if strings.HasPrefix(b.Name, testResourcePrefix) || strings.HasPrefix(b.Name, updateResourcePrefix) {
+			if _, err := ztgateway.Delete(context.Background(), service, b.ID); err != nil {
+				errorList = append(errorList, err)
+				continue
+			}
+			logSweptResource(resourcetype.ZeroTrustGateway, fmt.Sprintf("%d", b.ID), b.Name)
 		}
 	}
 	if len(errorList) > 0 {
