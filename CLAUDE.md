@@ -102,6 +102,15 @@ examples/<resource>/          # Referenced snippets
 - This is **pre-write only**; nothing activates after the write. Do not add post-write activation, and do not copy this pattern into other resources unless their API blocks writes on pending changes in the same way. Keep the user-facing note in `docs/resources/ztc_zero_trust_gateway.md` in sync.
 - Unit tests: `ztc/resource_ztc_zero_trust_gateway_activation_test.go` (`TestZtGatewayActivation*`, part of `make test-unit`) use fakes for the two activation calls via `ztGatewayActivationClient`; extend them when changing this flow.
 
+### `ztc_zero_trust_gateway` waits for the new gateway to be ready
+
+- The API provisions a gateway after the POST returns; until then `healthStatus`, `endpointServiceName` and `interceptDeploymentGroup` read `NOT_AVAILABLE`. Create calls **`waitForZtGatewayReady`** after the write, **outside** `zeroTrustGatewayLock`, and polls `ztgateway.Get` every `ztGatewayReadyPollInterval` (15s) until **`ztGatewayIsReady`**: `HEALTHY` plus `endpointServiceName` (AWS) or `interceptDeploymentGroup` (GCP).
+- The wait is bounded by the Create `ctx`, which carries the resource's `timeouts.create` (default 30m). No separate timeout variable. The ID is set before the wait, so a timeout leaves the gateway in state as tainted.
+- No terminal-failure statuses are assumed (the API documents only Healthy, Unhealthy, Not Available); `UNHEALTHY` keeps waiting and the timeout ends it.
+- Create only. Update, Delete and import don't wait, and nothing activates after the gateway is ready. Keep the wait in the resource on top of the SDK's `Get`; don't add wait helpers to the SDK or a provider-local copy of the SDK package.
+- **Don't fill in or check request fields on the user's behalf.** The API requires `prov_data.location_template` on every create (default or custom template). If it's omitted, the provider sends nothing, and the API's own 400 reaches the user. Don't look up a template and inject it, and don't add provider-side checks that hide or pre-empt API enforcement. The same applies to every resource.
+- Unit tests: `ztc/resource_ztc_zero_trust_gateway_health_test.go` (`TestZtGatewayHealth*`, part of `make test-unit`) use a fake getter (`ztGatewayGetter`).
+
 ### Out-of-band: `ztcActivator` CLI
 
 - Built with **`make ztcActivator`** (see `GNUmakefile`). Same credential story as the provider: OneAPI env vars (with **`ZSCALER_CLOUD` optional**, matching `cli/ziaActivator.go` / `ztc/config.go`) or legacy ZTW env vars when `ZSCALER_USE_LEGACY_CLIENT=true`.

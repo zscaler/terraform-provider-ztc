@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1 (December 7, 2026)
+
+### Notes
+
+- Release date: **(December 3, 2026)**
+- Supported Terraform version: **v1.x**
+
+### Enhancements
+
+- [PR #61](https://github.com/zscaler/terraform-provider-ztc/pull/61) - After creating a Zero Trust Gateway, `ztc_zero_trust_gateway` now waits until the gateway is provisioned: its health status is `HEALTHY` and its connection details are assigned (`endpoint_service_name` on AWS, `intercept_deployment_group` on GCP). Resources that use these attributes, such as the cloud endpoints that send traffic to the gateway, now get a usable value instead of `NOT_AVAILABLE`. Applies that create a gateway take longer as a result. The wait is limited by the new `create` timeout (default 30 minutes), which you can change with a `timeouts` block. If the gateway isn't ready in time, the apply fails and the gateway is marked as tainted, so the next apply replaces it.
+- [PR #61](https://github.com/zscaler/terraform-provider-ztc/pull/61) - Added the read-only attribute `health_status` to the `ztc_zero_trust_gateway` resource.
+
 ## 0.3.0 (December 3, 2026)
 
 ### Notes

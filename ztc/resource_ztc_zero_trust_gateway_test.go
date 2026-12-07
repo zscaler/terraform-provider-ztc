@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -40,6 +41,8 @@ func TestAccResourceZeroTrustGateway_Basic(t *testing.T) {
 					resource.TestCheckTypeSetElemAttr(resourceTypeAndName, "availability_zone_ids.*", variable.ZeroTrustGatewayAZ2),
 					resource.TestCheckResourceAttr(resourceTypeAndName, "prov_data.#", "1"),
 					resource.TestCheckResourceAttr(resourceTypeAndName, "prov_data.0.location_template.0.id", strconv.Itoa(variable.ZeroTrustGatewayLocationTemplateID)),
+					// Create waits for the gateway to be ready, so it must already report healthy.
+					resource.TestMatchResourceAttr(resourceTypeAndName, "health_status", regexp.MustCompile(`(?i)^healthy$`)),
 				),
 			},
 
