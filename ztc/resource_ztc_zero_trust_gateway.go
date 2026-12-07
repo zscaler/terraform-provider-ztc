@@ -132,7 +132,7 @@ func resourceZeroTrustGateway() *schema.Resource {
 							Optional:    true,
 							Computed:    true,
 							MaxItems:    1,
-							Description: "The location template applied to the location created for the Zero Trust Gateway. If omitted, the default location template is used.",
+							Description: "The location template applied to the location created for the Zero Trust Gateway. The API requires a location template, either the default one or a custom one.",
 							Elem: &schema.Resource{
 								Schema: map[string]*schema.Schema{
 									"id": {

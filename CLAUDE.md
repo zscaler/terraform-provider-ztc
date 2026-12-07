@@ -108,6 +108,7 @@ examples/<resource>/          # Referenced snippets
 - The wait is bounded by the Create `ctx`, which carries the resource's `timeouts.create` (default 30m). No separate timeout variable. The ID is set before the wait, so a timeout leaves the gateway in state as tainted.
 - No terminal-failure statuses are assumed (the API documents only Healthy, Unhealthy, Not Available); `UNHEALTHY` keeps waiting and the timeout ends it.
 - Create only. Update, Delete and import don't wait, and nothing activates after the gateway is ready. Keep the wait in the resource on top of the SDK's `Get`; don't add wait helpers to the SDK or a provider-local copy of the SDK package.
+- **Don't fill in or check request fields on the user's behalf.** The API requires `prov_data.location_template` on every create (default or custom template). If it's omitted, the provider sends nothing, and the API's own 400 reaches the user. Don't look up a template and inject it, and don't add provider-side checks that hide or pre-empt API enforcement. The same applies to every resource.
 - Unit tests: `ztc/resource_ztc_zero_trust_gateway_health_test.go` (`TestZtGatewayHealth*`, part of `make test-unit`) use a fake getter (`ztGatewayGetter`).
 
 ### Out-of-band: `ztcActivator` CLI

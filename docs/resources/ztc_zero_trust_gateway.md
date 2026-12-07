@@ -21,20 +21,11 @@ The **ztc_zero_trust_gateway** resource allows you to create and manage Zero Tru
 
 ## Example Usage - Basic
 
-```hcl
-resource "ztc_zero_trust_gateway" "example" {
-  name                  = "Example Zero Trust Gateway"
-  platform              = "AWS"
-  region                = "us-east-1"
-  availability_zone_ids = ["use1-az1", "use1-az2"]
-}
-```
-
-## Example Usage - With Location Template
+The API requires a location template for every Zero Trust Gateway, either the default location template or a custom one.
 
 ```hcl
 data "ztc_location_template" "this" {
-  name = "Example Location Template"
+  name = "Default Location Template"
 }
 
 resource "ztc_zero_trust_gateway" "example" {
@@ -97,6 +88,10 @@ output "ztgw_endpoint_service_name" {
 You can also create the account group in the same configuration with the `ztc_account_groups` resource.
 
 ```hcl
+data "ztc_location_template" "this" {
+  name = "Default Location Template"
+}
+
 resource "ztc_account_groups" "this" {
   name        = "AWS_Account_Group01"
   description = "AWS_Account_Group01"
@@ -113,6 +108,10 @@ resource "ztc_zero_trust_gateway" "example" {
   availability_zone_ids = ["cac1-az1", "cac1-az2"]
 
   prov_data {
+    location_template {
+      id = data.ztc_location_template.this.id
+    }
+
     account_groups {
       id = [ztc_account_groups.this.id]
     }
@@ -132,7 +131,7 @@ resource "ztc_zero_trust_gateway" "example" {
 - `region` - (String) The cloud region where the Zero Trust Gateway is deployed (for example, `us-east-1` for AWS or `us-central1` for GCP).
 - `availability_zone_ids` - (Set of String) The IDs of the availability zones where the Zero Trust Gateway is deployed (for example, `use1-az1`).
 - `prov_data` - (Block List, Max: 1) Provisioning details of the Zero Trust Gateway.
-  - `location_template` - (Block List, Max: 1) The location template applied to the location created for the Zero Trust Gateway. If omitted, the default location template is used. Use the `ztc_location_template` resource or data source to get the ID.
+  - `location_template` - (Block List, Max: 1) The location template applied to the location created for the Zero Trust Gateway. The API requires a location template, so always set it, either to the default location template or to a custom one. Use the `ztc_location_template` resource or data source to get the ID.
     - `id` - (Number, Required) The ID of the location template.
   - `account_groups` - (Block Set, Max: 1) The account groups that are allowed to use the Zero Trust Gateway. Use the `ztc_account_groups` data source to look up an existing group, or the `ztc_account_groups` resource to create one.
     - `id` - (Set of Number) The IDs of the account groups.
