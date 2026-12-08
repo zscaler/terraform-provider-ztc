@@ -45,7 +45,7 @@ test: test-unit
 
 test-unit:
 	@echo "==> Running unit tests..."
-	@go test -v ./$(PKG_NAME)/ -run "TestSortOrders|TestRuleIDOrderPairList|TestMarkOrderRuleAsDone|TestReorder|TestZtGatewayActivation|TestZtGatewayHealth" -timeout=60s
+	@go test -v ./$(PKG_NAME)/ -run "TestSortOrders|TestRuleIDOrderPairList|TestMarkOrderRuleAsDone|TestReorder|TestZtGatewayActivation|TestZtGatewayHealth|TestZtGatewayCache" -timeout=60s
 
 testacc:
 	TF_ACC=1 go test $(TEST) $(TESTARGS) $(TEST_FILTER) -timeout 120m
@@ -59,14 +59,14 @@ test\:integration\:ztc:
 build13: GOOS=$(shell go env GOOS)
 build13: GOARCH=$(shell go env GOARCH)
 ifeq ($(OS),Windows_NT)  # is Windows_NT on XP, 2000, 7, Vista, 10...
-build13: DESTINATION=$(APPDATA)/terraform.d/plugins/$(ztc_PROVIDER_NAMESPACE)/0.3.1/$(GOOS)_$(GOARCH)
+build13: DESTINATION=$(APPDATA)/terraform.d/plugins/$(ztc_PROVIDER_NAMESPACE)/0.3.2/$(GOOS)_$(GOARCH)
 else
-build13: DESTINATION=$(HOME)/.terraform.d/plugins/$(ztc_PROVIDER_NAMESPACE)/0.3.1/$(GOOS)_$(GOARCH)
+build13: DESTINATION=$(HOME)/.terraform.d/plugins/$(ztc_PROVIDER_NAMESPACE)/0.3.2/$(GOOS)_$(GOARCH)
 endif
 build13: fmtcheck
 	@echo "==> Installing plugin to $(DESTINATION)"
 	@mkdir -p $(DESTINATION)
-	go build -o $(DESTINATION)/terraform-provider-ztc_v0.3.1
+	go build -o $(DESTINATION)/terraform-provider-ztc_v0.3.2
 
 vet:
 	@echo "==> Checking source code against go vet and staticcheck"

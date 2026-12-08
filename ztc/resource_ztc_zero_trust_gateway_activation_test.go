@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zscaler/zscaler-sdk-go/v3/cache"
 	"github.com/zscaler/zscaler-sdk-go/v3/zscaler/ztw/services/activation"
 )
 
@@ -35,12 +36,17 @@ type fakeZtGatewayActivation struct {
 	forceErr    error
 	calls       []string
 	statusReads int
+	// cachedStatusReads counts status reads that could be served from the SDK cache.
+	cachedStatusReads int
 }
 
 func (f *fakeZtGatewayActivation) client() ztGatewayActivationClient {
 	return ztGatewayActivationClient{
 		getStatus: func(ctx context.Context) (*activation.ECAdminActivation, error) {
 			f.calls = append(f.calls, "status")
+			if !cache.FreshCacheFromContext(ctx) {
+				f.cachedStatusReads++
+			}
 			if f.statusErr != nil {
 				return nil, f.statusErr
 			}
@@ -236,5 +242,26 @@ func TestZtGatewayActivation_ConcurrentWritesDoNotOverlap(t *testing.T) {
 	wg.Wait()
 	if maxInFlight != 1 {
 		t.Fatalf("max concurrent gateway writes = %d, want 1", maxInFlight)
+	}
+}
+
+// A cached activation status can be up to the cache TTL old, so the pre-write check and the
+// poll after a forced activation must both read the live status.
+func TestZtGatewayActivation_StatusReadsBypassCache(t *testing.T) {
+	withShortZtGatewayActivationTimings(t)
+	f := &fakeZtGatewayActivation{
+		statuses:  []*activation.ECAdminActivation{ztgwStatusPending, ztgwStatusPending, ztgwStatusCleared},
+		forceResp: ztgwActivationDone,
+	}
+
+	err := withZtGatewayWriteLock(context.Background(), f.client(), "create", func() error { return nil })
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if f.statusReads != 3 {
+		t.Fatalf("status reads = %d, want 3", f.statusReads)
+	}
+	if f.cachedStatusReads != 0 {
+		t.Fatalf("%d of %d status reads could be served from cache, want none", f.cachedStatusReads, f.statusReads)
 	}
 }
