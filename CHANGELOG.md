@@ -1,17 +1,17 @@
 # Changelog
 
-## 0.3.2 (December 7, 2026)
+## 0.3.2 (December 8, 2026)
 
 ### Notes
 
-- Release date: **(December 7, 2026)**
+- Release date: **(December 8, 2026)**
 - Supported Terraform version: **v1.x**
 
 ### Bug Fixes
 
-- [PR #NNN](https://github.com/zscaler/terraform-provider-ztc/pull/NNN) - `ztc_zero_trust_gateway`: creating a Zero Trust Gateway now finishes as soon as the gateway is ready. Creates on AWS and GCP took about 16 minutes even when the gateway was healthy after 6 to 8, because the wait after create didn't see the status change right away. It now checks the gateway's current status every time.
-- [PR #NNN](https://github.com/zscaler/terraform-provider-ztc/pull/NNN) - `ztc_zero_trust_gateway`: the check for pending changes before each create, update or delete now uses the current activation status. It could miss pending changes, so the API rejected the write, or keep reporting an activation as in progress after it had finished, so the operation timed out.
-- [PR #NNN](https://github.com/zscaler/terraform-provider-ztc/pull/NNN) - `ztc_zero_trust_gateway`: plan, refresh, import, create and update now always show the gateway's current state, so changes made outside Terraform, such as a change in health status, show up on the next run.
+- [PR #62](https://github.com/zscaler/terraform-provider-ztc/pull/62) - `ztc_zero_trust_gateway`: creating a Zero Trust Gateway now finishes as soon as the gateway is ready. Creates on AWS and GCP took about 16 minutes even when the gateway was healthy after 6 to 8, because the wait after create didn't see the status change right away. It now checks the gateway's current status every time.
+- [PR #62](https://github.com/zscaler/terraform-provider-ztc/pull/62) - `ztc_zero_trust_gateway`: the check for pending changes before each create, update or delete now uses the current activation status. It could miss pending changes, so the API rejected the write, or keep reporting an activation as in progress after it had finished, so the operation timed out.
+- [PR #62](https://github.com/zscaler/terraform-provider-ztc/pull/62) - `ztc_zero_trust_gateway`: plan, refresh, import, create and update now always show the gateway's current state, so changes made outside Terraform, such as a change in health status, show up on the next run.
 
 ## 0.3.1 (December 7, 2026)
 
