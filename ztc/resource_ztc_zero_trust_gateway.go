@@ -40,35 +40,18 @@ var (
 
 func resourceZeroTrustGateway() *schema.Resource {
 	return &schema.Resource{
-		CreateContext: resourceZeroTrustGatewayCreate,
-		ReadContext:   resourceZeroTrustGatewayRead,
-		UpdateContext: resourceZeroTrustGatewayUpdate,
-		DeleteContext: resourceZeroTrustGatewayDelete,
+		// Every operation runs with the response cache skipped: see ztGatewaySkipCache.
+		CreateContext: ztGatewaySkipCache(resourceZeroTrustGatewayCreate),
+		ReadContext:   ztGatewaySkipCache(resourceZeroTrustGatewayRead),
+		UpdateContext: ztGatewaySkipCache(resourceZeroTrustGatewayUpdate),
+		DeleteContext: ztGatewaySkipCache(resourceZeroTrustGatewayDelete),
 		Timeouts: &schema.ResourceTimeout{
 			// Covers the pre-write activation, the POST, and the wait for the new gateway to
 			// become ready.
 			Create: schema.DefaultTimeout(30 * time.Minute),
 		},
 		Importer: &schema.ResourceImporter{
-			StateContext: func(ctx context.Context, d *schema.ResourceData, meta interface{}) ([]*schema.ResourceData, error) {
-				zClient := meta.(*Client)
-				service := zClient.Service
-
-				id := d.Id()
-				idInt, parseIDErr := strconv.ParseInt(id, 10, 64)
-				if parseIDErr == nil {
-					_ = d.Set("gateway_id", idInt)
-				} else {
-					resp, err := ztgateway.GetZtGatewayByName(ctx, service, id)
-					if err == nil {
-						d.SetId(strconv.Itoa(resp.ID))
-						_ = d.Set("gateway_id", resp.ID)
-					} else {
-						return []*schema.ResourceData{d}, err
-					}
-				}
-				return []*schema.ResourceData{d}, nil
-			},
+			StateContext: ztGatewaySkipCacheImport(resourceZeroTrustGatewayImport),
 		},
 
 		Schema: map[string]*schema.Schema{
@@ -158,6 +141,46 @@ func resourceZeroTrustGateway() *schema.Resource {
 			},
 		},
 	}
+}
+
+// ztGatewaySkipCache runs a Create, Read, Update or Delete with a context that skips the
+// SDK response cache, so every GET this resource sends reaches the API and Terraform state
+// always reflects the gateway's current state. This is scoped to ztc_zero_trust_gateway:
+// the provider-wide cache in config.go is unchanged, every other resource and data source
+// (the ztc_zero_trust_gateway data source included) keeps using it, and the fresh responses
+// are still written to the cache.
+func ztGatewaySkipCache(f func(context.Context, *schema.ResourceData, interface{}) diag.Diagnostics) func(context.Context, *schema.ResourceData, interface{}) diag.Diagnostics {
+	return func(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
+		return f(zscaler.ContextWithFreshCache(ctx), d, meta)
+	}
+}
+
+// ztGatewaySkipCacheImport is ztGatewaySkipCache for the importer.
+func ztGatewaySkipCacheImport(f schema.StateContextFunc) schema.StateContextFunc {
+	return func(ctx context.Context, d *schema.ResourceData, meta interface{}) ([]*schema.ResourceData, error) {
+		return f(zscaler.ContextWithFreshCache(ctx), d, meta)
+	}
+}
+
+// resourceZeroTrustGatewayImport imports a gateway by numeric ID or by name.
+func resourceZeroTrustGatewayImport(ctx context.Context, d *schema.ResourceData, meta interface{}) ([]*schema.ResourceData, error) {
+	zClient := meta.(*Client)
+	service := zClient.Service
+
+	id := d.Id()
+	idInt, parseIDErr := strconv.ParseInt(id, 10, 64)
+	if parseIDErr == nil {
+		_ = d.Set("gateway_id", idInt)
+	} else {
+		resp, err := ztgateway.GetZtGatewayByName(ctx, service, id)
+		if err == nil {
+			d.SetId(strconv.Itoa(resp.ID))
+			_ = d.Set("gateway_id", resp.ID)
+		} else {
+			return []*schema.ResourceData{d}, err
+		}
+	}
+	return []*schema.ResourceData{d}, nil
 }
 
 func resourceZeroTrustGatewayCreate(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
@@ -487,8 +510,13 @@ func withZtGatewayWriteLock(ctx context.Context, client ztGatewayActivationClien
 //  3. Re-read the status until nothing is pending, or fail after ztGatewayActivationTimeout.
 //
 // Any failure is returned so the caller does not send the write.
+//
+// Every status read bypasses the SDK response cache (ContextWithFreshCache), because a cached
+// status can be up to the cache TTL old: the check could miss pending changes, and the poll
+// could keep seeing an activation in progress after it finished.
 func activatePendingChangesBeforeZtGatewayWrite(ctx context.Context, client ztGatewayActivationClient, operation string) error {
-	status, err := client.getStatus(ctx)
+	freshCtx := zscaler.ContextWithFreshCache(ctx)
+	status, err := client.getStatus(freshCtx)
 	if err != nil {
 		return fmt.Errorf("checking for pending changes before zero trust gateway %s: %w", operation, err)
 	}
@@ -511,7 +539,7 @@ func activatePendingChangesBeforeZtGatewayWrite(ctx context.Context, client ztGa
 
 	deadline := time.Now().Add(ztGatewayActivationTimeout)
 	for {
-		status, err = client.getStatus(ctx)
+		status, err = client.getStatus(freshCtx)
 		if err != nil {
 			return fmt.Errorf("checking activation status before zero trust gateway %s: %w", operation, err)
 		}
@@ -569,10 +597,16 @@ type ztGatewayGetter func(ctx context.Context, gatewayID int) (*ztgateway.ZtGate
 // waitForZtGatewayReady polls a new gateway until it is ready (see ztGatewayIsReady). It
 // stops when ctx ends, which for Create is the resource's create timeout. Any read error
 // stops the wait; the SDK already retries rate-limited and server errors.
+//
+// Each read bypasses the SDK response cache (ContextWithFreshCache). Otherwise every poll
+// after the first gets the first status read for the whole cache TTL, and the wait sees the
+// gateway ready up to that long after it is. The fresh response is still cached, so the Read
+// after the wait gets the ready gateway.
 func waitForZtGatewayReady(ctx context.Context, get ztGatewayGetter, gatewayID int) error {
+	freshCtx := zscaler.ContextWithFreshCache(ctx)
 	var last *ztgateway.ZtGateway
 	for {
-		gw, err := get(ctx, gatewayID)
+		gw, err := get(freshCtx, gatewayID)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ztGatewayReadyWaitEnded(ctx, gatewayID, last)

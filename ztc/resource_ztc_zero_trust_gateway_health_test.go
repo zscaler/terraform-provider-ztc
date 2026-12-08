@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zscaler/zscaler-sdk-go/v3/cache"
 	ztgateway "github.com/zscaler/zscaler-sdk-go/v3/zscaler/ztw/services/zt_gateway"
 )
 
@@ -16,10 +17,15 @@ type fakeZtGatewayReads struct {
 	gateways []*ztgateway.ZtGateway
 	err      error
 	reads    int
+	// cachedReads counts reads that could be served from the SDK cache.
+	cachedReads int
 }
 
 func (f *fakeZtGatewayReads) get(ctx context.Context, gatewayID int) (*ztgateway.ZtGateway, error) {
 	f.reads++
+	if !cache.FreshCacheFromContext(ctx) {
+		f.cachedReads++
+	}
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -64,6 +70,10 @@ func TestZtGatewayHealth_WaitsUntilReady(t *testing.T) {
 	}
 	if f.reads != 3 {
 		t.Fatalf("reads = %d, want 3", f.reads)
+	}
+	// A cached read would return the first status for the whole cache TTL.
+	if f.cachedReads != 0 {
+		t.Fatalf("%d of %d reads could be served from cache, want none", f.cachedReads, f.reads)
 	}
 }
 
