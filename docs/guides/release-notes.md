@@ -12,9 +12,30 @@ description: |-
 Track all ZTC Terraform provider's releases. New resources, features, and bug fixes will be tracked here.
 
 ---
-``Last updated: v0.3.2``
+``Last updated: v0.3.3``
 
 ---
+
+## 0.3.3 (December 10, 2026)
+
+### Notes
+
+- Release date: **(December 10, 2026)**
+- Supported Terraform version: **v1.x**
+
+### Breaking Changes
+
+- [PR #63](https://github.com/zscaler/terraform-provider-ztc/pull/63) - `ztc_zero_trust_gateway`: the `timeouts` block is removed. A create now always has a fixed limit of 30 minutes, which covers activating pending changes, creating the gateway and waiting for it to become ready. In testing, a gateway took about 6 to 8 minutes to become ready. Configurations that set `timeouts { create = ... }` on `ztc_zero_trust_gateway` fail with an unsupported block error after upgrading; delete the block to fix them.
+
+### Enhancements
+
+- [PR #63](https://github.com/zscaler/terraform-provider-ztc/pull/63) - `ztc_zero_trust_gateway`: Zero Trust Gateways on GCP can now list the users, groups and service accounts that are allowed to connect to them, with the new `iam_principals` block inside `prov_data`. Each block sets a `type` (`USER`, `GROUP` or `SERVICE_ACCOUNT`) and a `value` (the email address).
+- [PR #63](https://github.com/zscaler/terraform-provider-ztc/pull/63) - `ztc_zero_trust_gateway`: `prov_data` now also accepts `global_profile`, `location_name` and `dr_testing_mode`, on both AWS and GCP. If they aren't set, the gateway keeps the values the API assigns.
+- [PR #63](https://github.com/zscaler/terraform-provider-ztc/pull/63) - `ztc_zero_trust_gateway` (data source): `prov_data.location_template` now returns the template's full details: `desc`, `editable`, `last_mod_time`, `last_mod_uid` and every location setting under `template`. It returned only `id` and `name` before.
+
+### Documentation
+
+- [PR #63](https://github.com/zscaler/terraform-provider-ztc/pull/63) - `ztc_zero_trust_gateway`: added a GCP example with `iam_principals`, and marked which `prov_data` arguments apply only to AWS or only to GCP, in both the resource and data source pages.
 
 ## 0.3.2 (December 8, 2026)
 

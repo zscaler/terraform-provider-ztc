@@ -17,7 +17,7 @@ The **ztc_zero_trust_gateway** resource allows you to create and manage Zero Tru
 
 ~> **NOTE:** Zero Trust Gateways can't be created, updated or deleted while the tenant has pending configuration changes. Before each create, update or delete, this resource checks for pending changes. If it finds any, it force-activates them and waits up to 5 minutes for the activation to complete before it continues. This includes changes made by other administrators, such as edits in progress in the Admin Portal, so plan these runs accordingly. If the pending changes can't be activated, the operation stops with an error and the gateway isn't changed. Unlike other resources in this provider, you don't need `ztc_activation_status` to clear pending changes before managing a Zero Trust Gateway.
 
-~> **NOTE:** After creating a Zero Trust Gateway, this resource waits until the gateway is provisioned: its health status is `HEALTHY` and its connection details are assigned (`endpoint_service_name` on AWS, `intercept_deployment_group` on GCP). Resources that use these attributes therefore get a usable value. Provisioning can take several minutes. If the gateway isn't ready within the create timeout (30 minutes by default, see [Timeouts](#timeouts)), the apply fails and the gateway is marked as tainted, so the next apply replaces it. In testing, a gateway took about 6 to 8 minutes to become healthy. Don't interrupt the Terraform run during that time.
+~> **NOTE:** After creating a Zero Trust Gateway, this resource waits until the gateway is provisioned: its health status is `HEALTHY` and its connection details are assigned (`endpoint_service_name` on AWS, `intercept_deployment_group` on GCP). Resources that use these attributes therefore get a usable value. Provisioning can take several minutes. If the gateway isn't ready within 30 minutes of the start of the create, the apply fails and the gateway is marked as tainted, so the next apply replaces it. In testing, a gateway took about 6 to 8 minutes to become healthy. Don't interrupt the Terraform run during that time.
 
 ## Example Usage - Basic
 
@@ -119,6 +119,39 @@ resource "ztc_zero_trust_gateway" "example" {
 }
 ```
 
+## Example Usage - With IAM Principals (GCP)
+
+On GCP, `iam_principals` lists the users, groups and service accounts that are allowed to connect to the Zero Trust Gateway.
+
+```hcl
+data "ztc_location_template" "this" {
+  name = "Default Location Template"
+}
+
+resource "ztc_zero_trust_gateway" "gcp" {
+  name                  = "Example GCP Zero Trust Gateway"
+  platform              = "GCP"
+  region                = "us-central1"
+  availability_zone_ids = ["us-central1-a", "us-central1-b"]
+
+  prov_data {
+    location_template {
+      id = data.ztc_location_template.this.id
+    }
+
+    iam_principals {
+      type  = "SERVICE_ACCOUNT"
+      value = "workload@example-project.iam.gserviceaccount.com"
+    }
+
+    iam_principals {
+      type  = "GROUP"
+      value = "network-admins@example.com"
+    }
+  }
+}
+```
+
 ## Argument Reference
 
 ### Required
@@ -133,11 +166,18 @@ resource "ztc_zero_trust_gateway" "example" {
 - `prov_data` - (Block List, Max: 1) Provisioning details of the Zero Trust Gateway.
   - `location_template` - (Block List, Max: 1) The location template applied to the location created for the Zero Trust Gateway. The API requires a location template, so always set it, either to the default location template or to a custom one. Use the `ztc_location_template` resource or data source to get the ID.
     - `id` - (Number, Required) The ID of the location template.
-  - `account_groups` - (Block Set, Max: 1) The account groups that are allowed to use the Zero Trust Gateway. Use the `ztc_account_groups` data source to look up an existing group, or the `ztc_account_groups` resource to create one.
+  - `global_profile` - (Block List, Max: 1) The global profile associated with the Zero Trust Gateway. If it's not set, the gateway keeps the global profile the API assigns.
+    - `id` - (Number, Required) The ID of the global profile.
+  - `location_name` - (String) The name of the location associated with the Zero Trust Gateway. If it's not set, the gateway keeps the name the API assigns.
+  - `dr_testing_mode` - (Boolean) Whether disaster recovery testing mode is enabled for the Zero Trust Gateway.
+  - `account_groups` - (Block Set, Max: 1, AWS only) The AWS account groups that are allowed to use the Zero Trust Gateway. Use the `ztc_account_groups` data source to look up an existing group, or the `ztc_account_groups` resource to create one.
     - `id` - (Set of Number) The IDs of the account groups.
-  - `allowed_accounts` - (Block Set, Max: 1) The public cloud accounts that are allowed to use the Zero Trust Gateway. The `public_cloud_accounts` attribute of the `ztc_account_groups` data source lists the IDs of the accounts in a group.
+  - `allowed_accounts` - (Block Set, Max: 1, AWS only) The AWS accounts that are allowed to connect to the Zero Trust Gateway. The `public_cloud_accounts` attribute of the `ztc_account_groups` data source lists the IDs of the accounts in a group.
     - `id` - (Set of Number) The IDs of the public cloud accounts.
   - `additional_aws_accounts` - (Set of String, AWS only) The IDs of additional AWS accounts that are allowed to connect to the Zero Trust Gateway (for example, `644370868001`).
+  - `iam_principals` - (Block Set, GCP only) The IAM principals that are allowed to connect to the Zero Trust Gateway. Repeat the block for each principal.
+    - `type` - (String, Required) The type of the IAM principal: `USER`, `GROUP` or `SERVICE_ACCOUNT`.
+    - `value` - (String, Required) The email address of the user, group or service account.
 
 ## Attribute Reference
 
@@ -148,22 +188,6 @@ In addition to all arguments above, the following attributes are exported:
 - `endpoint_service_name` - (String) The name of the endpoint service exposed by the Zero Trust Gateway (AWS only). Use it to create the endpoints that send traffic to the gateway. It reads `NOT_AVAILABLE` until the gateway finishes provisioning.
 - `intercept_deployment_group` - (String) The intercept deployment group of the Zero Trust Gateway (GCP only).
 - `health_status` - (String) The health status of the Zero Trust Gateway (for example, `HEALTHY`).
-
-## Timeouts
-
-The `timeouts` block lets you set how long to wait for the following operation:
-
-- `create` - (Default `30m`) How long to wait for the gateway to be created and become ready. This includes activating any pending changes before the gateway is created.
-
-```hcl
-resource "ztc_zero_trust_gateway" "example" {
-  # ... other arguments
-
-  timeouts {
-    create = "45m"
-  }
-}
-```
 
 ## Import
 

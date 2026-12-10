@@ -138,7 +138,7 @@ func dataSourceZeroTrustGateway() *schema.Resource {
 						"account_groups":    dataSourceZtGatewayIDNameSchema("The account groups that are allowed to use the Zero Trust Gateway"),
 						"allowed_accounts":  dataSourceZtGatewayIDNameSchema("The public cloud accounts that are allowed to use the Zero Trust Gateway"),
 						"global_profile":    dataSourceZtGatewayIDNameSchema("The global profile associated with the Zero Trust Gateway"),
-						"location_template": dataSourceZtGatewayIDNameSchema("The location template applied to the location created for the Zero Trust Gateway"),
+						"location_template": dataSourceZtGatewayLocationTemplateSchema(),
 						"iam_principals": {
 							Type:        schema.TypeList,
 							Computed:    true,
@@ -186,6 +186,107 @@ func dataSourceZtGatewayIDNameSchema(desc string) *schema.Schema {
 					Computed: true,
 				},
 			},
+		},
+	}
+}
+
+// dataSourceZtGatewayLocationTemplateSchema describes the location template the API returns
+// inside a gateway's provData, with all of its settings.
+func dataSourceZtGatewayLocationTemplateSchema() *schema.Schema {
+	computedString := func(desc string) *schema.Schema {
+		return &schema.Schema{Type: schema.TypeString, Computed: true, Description: desc}
+	}
+	computedBool := func(desc string) *schema.Schema {
+		return &schema.Schema{Type: schema.TypeBool, Computed: true, Description: desc}
+	}
+	computedInt := func(desc string) *schema.Schema {
+		return &schema.Schema{Type: schema.TypeInt, Computed: true, Description: desc}
+	}
+
+	return &schema.Schema{
+		Type:        schema.TypeList,
+		Computed:    true,
+		Description: "The location template applied to the location created for the Zero Trust Gateway",
+		Elem: &schema.Resource{
+			Schema: map[string]*schema.Schema{
+				"id":            computedInt("Identifier of the location template"),
+				"name":          computedString("Name of the location template"),
+				"desc":          computedString("Description of the location template"),
+				"editable":      computedBool("Whether the location template can be edited"),
+				"last_mod_time": computedInt("Time when the location template was last modified"),
+				"last_mod_uid":  UIDNameSchema(),
+				"template": {
+					Type:        schema.TypeList,
+					Computed:    true,
+					Description: "The location settings the template applies",
+					Elem: &schema.Resource{
+						Schema: map[string]*schema.Schema{
+							"template_prefix":           computedString("Prefix of the names of locations created from the template"),
+							"xff_forward_enabled":       computedBool("Whether traffic is passed to the Zscaler cloud in the X-Forwarded-For header"),
+							"auth_required":             computedBool("Whether authentication is enforced"),
+							"caution_enabled":           computedBool("Whether Caution is enabled"),
+							"aup_enabled":               computedBool("Whether the Acceptable Use Policy (AUP) is enabled"),
+							"aup_timeout_in_days":       computedInt("How often, in days, the AUP is shown"),
+							"ofw_enabled":               computedBool("Whether the firewall is enabled"),
+							"ips_control":               computedBool("Whether IPS is enabled"),
+							"enforce_bandwidth_control": computedBool("Whether bandwidth limits are enforced"),
+							"up_bandwidth":              computedInt("Upload bandwidth limit. 0 means no limit"),
+							"dn_bandwidth":              computedInt("Download bandwidth limit. 0 means no limit"),
+							"display_time_unit":         computedString("Time unit used to display the idle time: MINUTE, HOUR or DAY"),
+							"idle_time_in_minutes":      computedInt("Idle time, in minutes, after which a user is logged out"),
+							"surrogate_ip":              computedBool("Whether IP Surrogate is enabled"),
+							"surrogate_ip_enforced_for_known_browsers": computedBool("Whether IP Surrogate is enforced for known browsers"),
+							"surrogate_refresh_time_unit":              computedString("Time unit of the IP Surrogate refresh time: MINUTE, HOUR or DAY"),
+							"surrogate_refresh_time_in_minutes":        computedInt("IP Surrogate refresh time, in minutes"),
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func flattenZtGatewayLocationTemplateDetails(lt *ztgateway.LocationTemplate) []interface{} {
+	if lt == nil || lt.ID == 0 {
+		return nil
+	}
+	var template []interface{}
+	if t := lt.Template; t != nil {
+		template = []interface{}{
+			map[string]interface{}{
+				"template_prefix":           t.TemplatePrefix,
+				"xff_forward_enabled":       t.XffForwardEnabled,
+				"auth_required":             t.AuthRequired,
+				"caution_enabled":           t.CautionEnabled,
+				"aup_enabled":               t.AupEnabled,
+				"aup_timeout_in_days":       t.AupTimeoutInDays,
+				"ofw_enabled":               t.OfwEnabled,
+				"ips_control":               t.IpsControl,
+				"enforce_bandwidth_control": t.EnforceBandwidthControl,
+				"up_bandwidth":              t.UpBandwidth,
+				"dn_bandwidth":              t.DnBandwidth,
+				"display_time_unit":         t.DisplayTimeUnit,
+				"idle_time_in_minutes":      t.IdleTimeInMinutes,
+				"surrogate_ip":              t.SurrogateIP,
+				"surrogate_ip_enforced_for_known_browsers": t.SurrogateIPEnforcedForKnownBrowsers,
+				"surrogate_refresh_time_unit":              t.SurrogateRefreshTimeUnit,
+				"surrogate_refresh_time_in_minutes":        t.SurrogateRefreshTimeInMinutes,
+			},
+		}
+	}
+	var lastModUid []map[string]interface{}
+	if lt.LastModUid != nil {
+		lastModUid = flattenGeneralPurpose(lt.LastModUid)
+	}
+	return []interface{}{
+		map[string]interface{}{
+			"id":            lt.ID,
+			"name":          lt.Name,
+			"desc":          lt.Desc,
+			"editable":      lt.Editable,
+			"last_mod_time": lt.LastModTime,
+			"last_mod_uid":  lastModUid,
+			"template":      template,
 		},
 	}
 }
@@ -264,13 +365,11 @@ func flattenZtGatewayProvDataDetails(provData *ztgateway.ProvData) []map[string]
 		allowedAccounts = append(allowedAccounts, map[string]interface{}{"id": item.ID, "name": item.Name})
 	}
 
-	var globalProfile, locationTemplate []interface{}
+	var globalProfile []interface{}
 	if provData.GlobalProfile != nil {
 		globalProfile = flattenZtGatewayIDName(provData.GlobalProfile.ID, provData.GlobalProfile.Name)
 	}
-	if provData.LocationTemplate != nil {
-		locationTemplate = flattenZtGatewayIDName(provData.LocationTemplate.ID, provData.LocationTemplate.Name)
-	}
+	locationTemplate := flattenZtGatewayLocationTemplateDetails(provData.LocationTemplate)
 
 	return []map[string]interface{}{
 		{

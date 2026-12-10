@@ -58,7 +58,7 @@ func TestZtGatewayCache_AllOperationsWrapped(t *testing.T) {
 	}
 
 	ops := map[string]interface{}{
-		"create": r.CreateContext,
+		"create": r.CreateWithoutTimeout,
 		"read":   r.ReadContext,
 		"update": r.UpdateContext,
 		"delete": r.DeleteContext,

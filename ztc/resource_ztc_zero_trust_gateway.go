@@ -36,20 +36,25 @@ var (
 	// ztGatewayReadyPollInterval is how often a new gateway is re-read while waiting for it
 	// to become ready after create.
 	ztGatewayReadyPollInterval = 15 * time.Second
+
+	// ztGatewayCreateTimeout bounds a whole create: the pre-write activation, the POST, and
+	// the wait for the new gateway to become ready. It's fixed on purpose, not a user-facing
+	// timeouts block (see CreateWithoutTimeout in resourceZeroTrustGateway).
+	ztGatewayCreateTimeout = 30 * time.Minute
 )
 
 func resourceZeroTrustGateway() *schema.Resource {
 	return &schema.Resource{
 		// Every operation runs with the response cache skipped: see ztGatewaySkipCache.
-		CreateContext: ztGatewaySkipCache(resourceZeroTrustGatewayCreate),
-		ReadContext:   ztGatewaySkipCache(resourceZeroTrustGatewayRead),
-		UpdateContext: ztGatewaySkipCache(resourceZeroTrustGatewayUpdate),
-		DeleteContext: ztGatewaySkipCache(resourceZeroTrustGatewayDelete),
-		Timeouts: &schema.ResourceTimeout{
-			// Covers the pre-write activation, the POST, and the wait for the new gateway to
-			// become ready.
-			Create: schema.DefaultTimeout(30 * time.Minute),
-		},
+		//
+		// Create uses CreateWithoutTimeout so the plugin SDK applies no deadline of its own;
+		// resourceZeroTrustGatewayCreate sets the fixed ztGatewayCreateTimeout instead. The
+		// resource declares no Timeouts, so users get no timeouts block. Read, Update and
+		// Delete keep the plugin SDK's standard deadline.
+		CreateWithoutTimeout: ztGatewaySkipCache(resourceZeroTrustGatewayCreate),
+		ReadContext:          ztGatewaySkipCache(resourceZeroTrustGatewayRead),
+		UpdateContext:        ztGatewaySkipCache(resourceZeroTrustGatewayUpdate),
+		DeleteContext:        ztGatewaySkipCache(resourceZeroTrustGatewayDelete),
 		Importer: &schema.ResourceImporter{
 			StateContext: ztGatewaySkipCacheImport(resourceZeroTrustGatewayImport),
 		},
@@ -126,8 +131,55 @@ func resourceZeroTrustGateway() *schema.Resource {
 								},
 							},
 						},
-						"account_groups":   setIDsSchemaTypeCustom(nil, "IDs of the account groups that are allowed to use the Zero Trust Gateway"),
-						"allowed_accounts": setIDsSchemaTypeCustom(nil, "IDs of the public cloud accounts that are allowed to use the Zero Trust Gateway"),
+						"global_profile": {
+							Type:        schema.TypeList,
+							Optional:    true,
+							Computed:    true,
+							MaxItems:    1,
+							Description: "The global profile associated with the Zero Trust Gateway",
+							Elem: &schema.Resource{
+								Schema: map[string]*schema.Schema{
+									"id": {
+										Type:        schema.TypeInt,
+										Required:    true,
+										Description: "The ID of the global profile",
+									},
+								},
+							},
+						},
+						"location_name": {
+							Type:        schema.TypeString,
+							Optional:    true,
+							Computed:    true,
+							Description: "The name of the location associated with the Zero Trust Gateway",
+						},
+						"dr_testing_mode": {
+							Type:        schema.TypeBool,
+							Optional:    true,
+							Computed:    true,
+							Description: "Whether disaster recovery testing mode is enabled for the Zero Trust Gateway",
+						},
+						"account_groups":   setIDsSchemaTypeCustom(nil, "IDs of the AWS account groups that are allowed to use the Zero Trust Gateway (AWS only)"),
+						"allowed_accounts": setIDsSchemaTypeCustom(nil, "IDs of the AWS accounts that are allowed to connect to the Zero Trust Gateway (AWS only)"),
+						"iam_principals": {
+							Type:        schema.TypeSet,
+							Optional:    true,
+							Description: "The IAM principals (users, groups or service accounts) that are allowed to connect to the Zero Trust Gateway (GCP only)",
+							Elem: &schema.Resource{
+								Schema: map[string]*schema.Schema{
+									"type": {
+										Type:        schema.TypeString,
+										Optional:    true,
+										Description: "The type of the IAM principal: USER, GROUP or SERVICE_ACCOUNT",
+									},
+									"value": {
+										Type:        schema.TypeString,
+										Optional:    true,
+										Description: "The email address of the user, group or service account",
+									},
+								},
+							},
+						},
 						"additional_aws_accounts": {
 							Type:        schema.TypeSet,
 							Optional:    true,
@@ -184,6 +236,9 @@ func resourceZeroTrustGatewayImport(ctx context.Context, d *schema.ResourceData,
 }
 
 func resourceZeroTrustGatewayCreate(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
+	ctx, cancel := context.WithTimeout(ctx, ztGatewayCreateTimeout)
+	defer cancel()
+
 	zClient, ok := meta.(*Client)
 	if !ok {
 		return diag.Errorf("unexpected meta type: expected *Client, got %T", meta)
@@ -367,8 +422,48 @@ func expandZtGatewayProvData(d *schema.ResourceData) *ztgateway.ProvData {
 		empty = false
 	}
 
+	if principals := expandZtGatewayIamPrincipals(provDataMap["iam_principals"]); len(principals) > 0 {
+		result.IamPrincipals = principals
+		empty = false
+	}
+
+	if id, ok := expandZtGatewaySingleID(provDataMap["global_profile"]); ok {
+		result.GlobalProfile = &ztgateway.GlobalProfile{ID: id}
+		empty = false
+	}
+
+	if name, ok := provDataMap["location_name"].(string); ok && name != "" {
+		result.LocationName = name
+		empty = false
+	}
+
+	if enabled, ok := provDataMap["dr_testing_mode"].(bool); ok && enabled {
+		result.DrTestingMode = true
+		empty = false
+	}
+
 	if empty {
 		return nil
+	}
+	return result
+}
+
+// expandZtGatewayIamPrincipals reads the GCP `iam_principals` blocks nested inside prov_data.
+// Only type and value are sent; the API sets addedOn itself.
+func expandZtGatewayIamPrincipals(v interface{}) []ztgateway.IamPrincipal {
+	set, ok := v.(*schema.Set)
+	if !ok || set == nil {
+		return nil
+	}
+	var result []ztgateway.IamPrincipal
+	for _, item := range set.List() {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		principalType, _ := m["type"].(string)
+		value, _ := m["value"].(string)
+		result = append(result, ztgateway.IamPrincipal{Type: principalType, Value: value})
 	}
 	return result
 }
@@ -435,16 +530,34 @@ func flattenZtGatewayProvData(provData *ztgateway.ProvData) []map[string]interfa
 		}
 	}
 
-	if locationTemplateID == 0 && len(accountGroupIDs) == 0 && len(allowedAccountIDs) == 0 && len(provData.AdditionalAwsAccounts) == 0 {
+	iamPrincipals := make([]interface{}, 0, len(provData.IamPrincipals))
+	for _, p := range provData.IamPrincipals {
+		iamPrincipals = append(iamPrincipals, map[string]interface{}{
+			"type":  p.Type,
+			"value": p.Value,
+		})
+	}
+
+	globalProfileID := 0
+	if provData.GlobalProfile != nil {
+		globalProfileID = provData.GlobalProfile.ID
+	}
+
+	if locationTemplateID == 0 && len(accountGroupIDs) == 0 && len(allowedAccountIDs) == 0 && len(provData.AdditionalAwsAccounts) == 0 &&
+		len(iamPrincipals) == 0 && globalProfileID == 0 && provData.LocationName == "" && !provData.DrTestingMode {
 		return nil
 	}
 
 	return []map[string]interface{}{
 		{
 			"location_template":       flattenZtGatewaySingleID(locationTemplateID),
+			"global_profile":          flattenZtGatewaySingleID(globalProfileID),
+			"location_name":           provData.LocationName,
+			"dr_testing_mode":         provData.DrTestingMode,
 			"account_groups":          flattenZtGatewayIDsSet(accountGroupIDs),
 			"allowed_accounts":        flattenZtGatewayIDsSet(allowedAccountIDs),
 			"additional_aws_accounts": provData.AdditionalAwsAccounts,
+			"iam_principals":          iamPrincipals,
 		},
 	}
 }
@@ -595,7 +708,7 @@ func describeZtGatewayActivationStatus(status *activation.ECAdminActivation) str
 type ztGatewayGetter func(ctx context.Context, gatewayID int) (*ztgateway.ZtGateway, error)
 
 // waitForZtGatewayReady polls a new gateway until it is ready (see ztGatewayIsReady). It
-// stops when ctx ends, which for Create is the resource's create timeout. Any read error
+// stops when ctx ends, which for Create is ztGatewayCreateTimeout. Any read error
 // stops the wait; the SDK already retries rate-limited and server errors.
 //
 // Each read bypasses the SDK response cache (ContextWithFreshCache). Otherwise every poll
@@ -630,7 +743,7 @@ func waitForZtGatewayReady(ctx context.Context, get ztGatewayGetter, gatewayID i
 
 func ztGatewayReadyWaitEnded(ctx context.Context, gatewayID int, last *ztgateway.ZtGateway) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("zero trust gateway %d was created but wasn't ready before the create timeout ran out (%s). Increase timeouts.create if it needs more time to provision", gatewayID, describeZtGatewayHealth(last))
+		return fmt.Errorf("zero trust gateway %d was created but wasn't ready within %s (%s). It is marked as tainted, so the next apply replaces it", gatewayID, ztGatewayCreateTimeout, describeZtGatewayHealth(last))
 	}
 	return fmt.Errorf("waiting for zero trust gateway %d to become ready: %w", gatewayID, ctx.Err())
 }
