@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.3.3 (December 10, 2026)
+## 0.3.3 (December 14, 2026)
 
 ### Notes
 
-- Release date: **(December 10, 2026)**
+- Release date: **(December 14, 2026)**
 - Supported Terraform version: **v1.x**
 
 ### Breaking Changes
