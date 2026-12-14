@@ -123,7 +123,7 @@ func TestZtGatewayHealth_TimeoutReportsLastStatus(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected a timeout error")
 	}
-	for _, want := range []string{"create timeout", "timeouts.create", "healthStatus=NOT_AVAILABLE"} {
+	for _, want := range []string{"wasn't ready within 30m0s", "tainted", "healthStatus=NOT_AVAILABLE"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("err = %v, want it to mention %q", err, want)
 		}
@@ -139,5 +139,24 @@ func TestZtGatewayHealth_CancelStopsWait(t *testing.T) {
 	err := waitForZtGatewayReady(ctx, f.get, 1)
 	if err == nil || !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+// TestZtGatewayHealth_NoUserTimeouts checks that create has a fixed deadline and the resource
+// offers no timeouts block: Create is registered as CreateWithoutTimeout, so the plugin SDK
+// applies no deadline of its own, and no Timeouts are declared.
+func TestZtGatewayHealth_NoUserTimeouts(t *testing.T) {
+	r := resourceZeroTrustGateway()
+	if r.Timeouts != nil {
+		t.Errorf("resource declares Timeouts %+v; it must not offer a timeouts block", r.Timeouts)
+	}
+	if _, ok := r.CoreConfigSchema().BlockTypes["timeouts"]; ok {
+		t.Error("resource schema has a timeouts block")
+	}
+	if r.CreateContext != nil || r.CreateWithoutTimeout == nil {
+		t.Error("create must be registered as CreateWithoutTimeout so the fixed create deadline applies")
+	}
+	if ztGatewayCreateTimeout != 30*time.Minute {
+		t.Errorf("ztGatewayCreateTimeout = %s, want 30m", ztGatewayCreateTimeout)
 	}
 }

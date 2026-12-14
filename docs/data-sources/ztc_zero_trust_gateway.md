@@ -66,10 +66,10 @@ In addition to the arguments above, the following attributes are exported:
   - `location_name` - (String) The name of the location created for the Zero Trust Gateway.
   - `dr_testing_mode` - (Boolean) Whether disaster recovery testing mode is enabled for the Zero Trust Gateway.
   - `additional_aws_accounts` - (List of String, AWS only) Additional AWS account IDs that are allowed to connect to the Zero Trust Gateway.
-  - `account_groups` - (List) The account groups that are allowed to use the Zero Trust Gateway.
+  - `account_groups` - (List, AWS only) The AWS account groups that are allowed to use the Zero Trust Gateway.
     - `id` - (Number) Identifier of the account group.
     - `name` - (String) Name of the account group.
-  - `allowed_accounts` - (List) The public cloud accounts that are allowed to use the Zero Trust Gateway.
+  - `allowed_accounts` - (List, AWS only) The AWS accounts that are allowed to connect to the Zero Trust Gateway.
     - `id` - (Number) Identifier of the account.
     - `name` - (String) Name of the account.
   - `global_profile` - (List) The global profile associated with the Zero Trust Gateway.
@@ -78,7 +78,36 @@ In addition to the arguments above, the following attributes are exported:
   - `location_template` - (List) The location template applied to the location created for the Zero Trust Gateway.
     - `id` - (Number) Identifier of the location template.
     - `name` - (String) Name of the location template.
-  - `iam_principals` - (List) IAM principals that are allowed to connect to the Zero Trust Gateway endpoint service.
-    - `type` - (String) The type of the IAM principal.
-    - `value` - (String) The value of the IAM principal.
+    - `desc` - (String) Description of the location template.
+    - `editable` - (Boolean) Whether the location template can be edited.
+    - `last_mod_time` - (Number) Time when the location template was last modified.
+    - `last_mod_uid` - (Set) The administrator who last modified the location template.
+      - `id` - (Number) Identifier of the administrator.
+      - `name` - (String) Name of the administrator.
+      - `is_name_l10n_tag` - (Boolean) Whether the name is a localization tag.
+      - `extensions` - (Map of String) Additional attributes of the administrator.
+      - `deleted` - (Boolean) Whether the administrator has been deleted.
+      - `external_id` - (String) External identifier of the administrator.
+      - `association_time` - (Number) Time when the administrator was associated.
+    - `template` - (List) The location settings the template applies.
+      - `template_prefix` - (String) Prefix of the names of locations created from the template.
+      - `xff_forward_enabled` - (Boolean) Whether traffic is passed to the Zscaler cloud in the X-Forwarded-For header.
+      - `auth_required` - (Boolean) Whether authentication is enforced.
+      - `caution_enabled` - (Boolean) Whether Caution is enabled.
+      - `aup_enabled` - (Boolean) Whether the Acceptable Use Policy (AUP) is enabled.
+      - `aup_timeout_in_days` - (Number) How often, in days, the AUP is shown.
+      - `ofw_enabled` - (Boolean) Whether the firewall is enabled.
+      - `ips_control` - (Boolean) Whether IPS is enabled.
+      - `enforce_bandwidth_control` - (Boolean) Whether bandwidth limits are enforced.
+      - `up_bandwidth` - (Number) Upload bandwidth limit. `0` means no limit.
+      - `dn_bandwidth` - (Number) Download bandwidth limit. `0` means no limit.
+      - `display_time_unit` - (String) Time unit used to display the idle time: `MINUTE`, `HOUR` or `DAY`.
+      - `idle_time_in_minutes` - (Number) Idle time, in minutes, after which a user is logged out.
+      - `surrogate_ip` - (Boolean) Whether IP Surrogate is enabled.
+      - `surrogate_ip_enforced_for_known_browsers` - (Boolean) Whether IP Surrogate is enforced for known browsers.
+      - `surrogate_refresh_time_unit` - (String) Time unit of the IP Surrogate refresh time: `MINUTE`, `HOUR` or `DAY`.
+      - `surrogate_refresh_time_in_minutes` - (Number) IP Surrogate refresh time, in minutes.
+  - `iam_principals` - (List, GCP only) IAM principals that are allowed to connect to the Zero Trust Gateway.
+    - `type` - (String) The type of the IAM principal: `USER`, `GROUP` or `SERVICE_ACCOUNT`.
+    - `value` - (String) The email address of the user, group or service account.
     - `added_on` - (Number) Time when the IAM principal was added.
